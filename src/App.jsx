@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { supabase } from './lib/supabase.js';
+import './chat.css';
 
 const people = [
   { name: 'Aarav Mehta', handle: '@aaravm', initials: 'AM', color: 'lavender', note: 'Building something new ✨', online: true },
@@ -9,11 +11,7 @@ const initialPosts = [
   { id: 1, name: 'Kiara Shah', handle: '@kiarashah', initials: 'KS', color: 'peach', time: '12 min ago', text: 'Somewhere between the sunset and my favourite song. That’s my kind of peace. 🌅', tag: '#littlemoments', likes: 248, comments: 32 },
   { id: 2, name: 'Aarav Mehta', handle: '@aaravm', initials: 'AM', color: 'lavender', time: '38 min ago', text: 'Reminder: you’re allowed to grow at your own pace. No race, no rush. ✨', tag: '#mindset', likes: 186, comments: 19 },
 ];
-const initialChats = [
-  { id: 1, name: 'Kiara Shah', initials: 'KS', color: 'peach', online: true, messages: [{ from: 'them', text: 'Hey! Welcome to UCVERSE 🌷' }, { from: 'me', text: 'Hii! This place looks amazing 😍' }, { from: 'them', text: 'Right? Let’s connect!' }] },
-  { id: 2, name: 'Aarav Mehta', initials: 'AM', color: 'lavender', online: true, messages: [{ from: 'them', text: 'Did you check out the new community?' }] },
-  { id: 3, name: 'Reyansh', initials: 'R', color: 'blue', online: false, messages: [{ from: 'them', text: 'Send me your playlist 🎧' }] },
-];
+const initialChats = [{ id: 1, name: 'UCVERSE Global Chat', initials: 'U', color: 'lavender', online: true, messages: [] }];
 function Avatar({ initials, color = 'blue', small = false }) { return <div className={`avatar ${color} ${small ? 'small' : ''}`}>{initials}</div>; }
 function App() {
   const [active, setActive] = useState('Home');
@@ -24,6 +22,9 @@ function App() {
   const [chats, setChats] = useState(initialChats);
   const [chatId, setChatId] = useState(1);
   const [messageDraft, setMessageDraft] = useState('');
+  const [currentUser, setCurrentUser] = useState(null);
+  const [chatLoading, setChatLoading] = useState(true);
+  const [chatError, setChatError] = useState('');
   const [joined, setJoined] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [notice, setNotice] = useState('');
@@ -31,14 +32,57 @@ function App() {
   const [commentDraft, setCommentDraft] = useState({});
   const [newCommunity, setNewCommunity] = useState('');
   const currentChat = chats.find(c => c.id === chatId) || chats[0];
+  useEffect(() => {
+    let channel;
+    let alive = true;
+    async function connectChat() {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData?.user) {
+        if (alive) { setChatError('Please sign in again to use live chat.'); setChatLoading(false); }
+        return;
+      }
+      const user = userData.user;
+      if (alive) setCurrentUser(user);
+      const { data, error } = await supabase.from('chat_messages')
+        .select('id, sender_id, sender_name, body, created_at')
+        .order('created_at', { ascending: true }).limit(100);
+      if (error) {
+        if (alive) { setChatError(error.message); setChatLoading(false); }
+        return;
+      }
+      if (alive) {
+        setChats([{ id: 1, name: 'UCVERSE Global Chat', initials: 'U', color: 'lavender', online: true,
+          messages: (data || []).map(row => ({ id: row.id, from: row.sender_id === user.id ? 'me' : 'them', text: row.body, sender_name: row.sender_name, created_at: row.created_at })) }]);
+        setChatLoading(false);
+      }
+      channel = supabase.channel('ucverse-global-chat')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, payload => {
+          const row = payload.new;
+          if (!alive) return;
+          setChats(previous => previous.map(chat => chat.id !== 1 ? chat : ({
+            ...chat,
+            messages: chat.messages.some(message => message.id === row.id) ? chat.messages :
+              [...chat.messages, { id: row.id, from: row.sender_id === user.id ? 'me' : 'them', text: row.body, sender_name: row.sender_name, created_at: row.created_at }]
+          })));
+        }).subscribe();
+    }
+    connectChat();
+    return () => { alive = false; if (channel) supabase.removeChannel(channel); };
+  }, []);
   const publish = () => {
     if (!draft.trim()) return;
     setPosts([{ id: Date.now(), name: 'You', handle: '@you', initials: 'U', color: 'blue', time: 'Just now', text: draft.trim(), tag: '#myucverse', likes: 0, comments: 0 }, ...posts]);
     setDraft('');
   };
-  const sendMessage = () => {
-    if (!messageDraft.trim()) return;
-    setChats(chats.map(c => c.id === chatId ? { ...c, messages: [...c.messages, { from: 'me', text: messageDraft.trim() }] } : c));
+  const sendMessage = async () => {
+    const body = messageDraft.trim();
+    if (!body || !currentUser) return;
+    setChatError('');
+    const senderName = currentUser.user_metadata?.display_name || currentUser.email?.split('@')[0] || 'Member';
+    const { error } = await supabase.from('chat_messages').insert({
+      sender_id: currentUser.id, sender_name: senderName, body
+    });
+    if (error) { setChatError(error.message); return; }
     setMessageDraft('');
   };
   const nav = [['⌂','Home'],['◎','Explore'],['▤','Communities'],['▣','Messages'],['♫','Music'],['◉','Reels'],['♟','Games'],['◌','Hangout']];
@@ -57,7 +101,7 @@ function App() {
       {notice && <div className="notice-bar">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
       <div className="content-grid">
         {active==='Music' ? <section className="music-view"><div className="music-heading"><span className="eyebrow">UCVERSE MUSIC</span><h1>Your sound. <span>Your space.</span></h1><p>Listen to music without leaving your UCVERSE.</p></div><div className="music-frame-wrap"><iframe className="music-frame" src="https://saaz-next.vercel.app/" title="Saaz music player" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" allowFullScreen loading="lazy" /></div><p className="music-fallback">If the player does not load here, <a href="https://saaz-next.vercel.app/" target="_blank" rel="noreferrer">open Saaz in a new tab</a>.</p></section>
-        : active==='Messages' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">YOUR CONNECTIONS</span><h1>Messages <span>& chats.</span></h1><p>Pick a conversation and say hello.</p></div><div className="messenger"><div className="chat-list"><div className="chat-list-head"><b>Inbox</b><span>✎</span></div>{chats.map(c=><button key={c.id} className={chatId===c.id?'chat-person selected':'chat-person'} onClick={()=>setChatId(c.id)}><Avatar initials={c.initials} color={c.color}/><span className="chat-person-info"><b>{c.name}</b><small>{c.messages[c.messages.length-1]?.text}</small></span>{c.online&&<i className="online-dot"/>}</button>)}</div><div className="chat-window"><div className="chat-window-head"><Avatar initials={currentChat.initials} color={currentChat.color} small/><div><b>{currentChat.name}</b><small>{currentChat.online?'● Online':'Offline'}</small></div></div><div className="chat-messages">{currentChat.messages.map((m,i)=><div key={i} className={m.from==='me'?'bubble-row mine':'bubble-row'}><div className="message-bubble">{m.text}</div></div>)}</div><div className="chat-compose"><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>e.key==='Enter'&&sendMessage()} placeholder="Write a message..." /><button onClick={sendMessage} disabled={!messageDraft.trim()}>Send ↗</button></div></div></div></section>
+        : active==='Messages' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">YOUR CONNECTIONS</span><h1>Messages <span>& chats.</span></h1><p>Pick a conversation and say hello.</p></div><div className="messenger"><div className="chat-list"><div className="chat-list-head"><b>Inbox</b><span>✦ LIVE</span></div>{chats.map(c=><button key={c.id} className={chatId===c.id?'chat-person selected':'chat-person'} onClick={()=>setChatId(c.id)}><Avatar initials={c.initials} color={c.color}/><span className="chat-person-info"><b>{c.name}</b><small>{c.messages[c.messages.length-1]?.text || 'Say hello to everyone'}</small></span><i className="online-dot"/></button>)}</div><div className="chat-window"><div className="chat-window-head"><Avatar initials={currentChat.initials} color={currentChat.color} small/><div><b>{currentChat.name}</b><small>● Real-time community chat</small></div></div><div className="chat-messages">{chatLoading ? <div className="chat-state">Connecting to live chat…</div> : currentChat.messages.length === 0 ? <div className="chat-state">No messages yet. Be the first to say hello! 👋</div> : currentChat.messages.map((m,i)=><div key={m.id || i} className={m.from==='me'?'bubble-row mine':'bubble-row'}><div className="message-bubble">{m.from !== 'me' && <small className="chat-sender">{m.sender_name || 'Member'}</small>}{m.text}</div></div>)}</div>{chatError && <div className="chat-error">{chatError}</div>}<div className="chat-compose"><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>e.key==='Enter'&&sendMessage()} placeholder="Write a message..." maxLength={2000} /><button onClick={sendMessage} disabled={!messageDraft.trim() || !currentUser}>Send ↗</button></div></div></div></section>
         : active==='Communities' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">FIND YOUR PEOPLE</span><h1>Communities <span>you belong.</span></h1><p>Join spaces built around the things you love.</p></div><div className="community-create"><input value={newCommunity} onChange={e=>setNewCommunity(e.target.value)} placeholder="Name your new community..." /><button onClick={()=>{if(newCommunity.trim()){setNotice('Community idea saved locally: '+newCommunity);setNewCommunity('')}}}>＋ Create</button></div><div className="community-grid">{communities.map(c=><article className="community-card" key={c.id}><div className="community-icon">{c.icon}</div><h3>{c.name}</h3><p>{c.desc}</p><div className="community-foot"><small>👥 {c.members} members</small><button className={joined.includes(c.id)?'joined-btn':'join-btn'} onClick={()=>setJoined(joined.includes(c.id)?joined.filter(x=>x!==c.id):[...joined,c.id])}>{joined.includes(c.id)?'Joined ✓':'Join +'}</button></div></article>)}</div></section>
         : active==='Explore' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">DISCOVER SOMETHING NEW</span><h1>Explore <span>your universe.</span></h1><p>People, ideas and conversations worth finding.</p></div><div className="explore-grid"><div className="explore-feature"><span>✦ FEATURED COMMUNITY</span><h2>Creative Corner</h2><p>Meet people who turn imagination into something real.</p><button onClick={()=>setActive('Communities')}>Explore communities ↗</button></div><div className="explore-feature explore-pink"><span>✦ FIND YOUR CIRCLE</span><h2>People you may know</h2><p>Start a conversation. Make a new connection.</p><button onClick={()=>setActive('Messages')}>Open messages ↗</button></div></div><h2 className="subheading">People to discover</h2><div className="discover-list">{people.filter(p=>p.name.toLowerCase().includes(searchTerm.toLowerCase())||p.handle.includes(searchTerm.toLowerCase())).map(p=><div className="discover-person" key={p.handle}><Avatar initials={p.initials} color={p.color}/><div><b>{p.name}</b><small>{p.handle} · {p.note}</small></div><button className="join-btn" onClick={()=>setFollowing(following.includes(p.handle)?following.filter(x=>x!==p.handle):[...following,p.handle])}>{following.includes(p.handle)?'Following ✓':'Follow +'}</button></div>)}</div></section>
         : active==='Reels' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">SHORT FORM STORIES</span><h1>Reels <span>in motion.</span></h1><p>Quick moments from around your universe.</p></div><div className="reel-grid"><div className="reel-tile reel-one"><span>✦ UCVERSE MOMENTS</span><b>Make every little moment count. 🌅</b><small>By @kiarashah · ♡ 2.4k</small></div><div className="reel-tile reel-two"><span>✦ CREATIVE LIFE</span><b>POV: you finally follow your dream ✨</b><small>By @aaravm · ♡ 1.8k</small></div><div className="reel-tile reel-three"><span>✦ MUSIC VIBES</span><b>That one song on repeat 🎧</b><small>By @rey.exe · ♡ 986</small></div></div><p className="prototype-note">Reels preview — video uploads and playback will be connected in a later build.</p></section>
