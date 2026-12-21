@@ -1,0 +1,21 @@
+
+.auth-screen{min-height:100vh;display:grid;place-items:center;padding:28px;background:radial-gradient(ellipse at 50% 0%,#292044 0%,#10101b 48%,#090b12 100%);color:#f4f3fa;font-family:Arial,sans-serif;box-sizing:border-box}
+.auth-card{width:min(100%,440px);box-sizing:border-box;padding:42px;border:1px solid rgba(194,177,255,.18);border-radius:26px;background:rgba(20,19,34,.88);box-shadow:0 24px 90px #0008;backdrop-filter:blur(18px)}
+.auth-logo{width:54px;height:54px;display:grid;place-items:center;border-radius:17px;background:linear-gradient(135deg,#c4a9ff,#8d70d9);color:#171323;font-size:28px;font-weight:900;margin-bottom:25px}
+.auth-kicker{font-size:10px;letter-spacing:2px;color:#bba5ff;font-weight:800}
+.auth-card h1{font-size:34px;letter-spacing:-1.2px;margin:10px 0}
+.auth-card h2{margin:0 0 8px}
+.auth-subtitle,.auth-card p{color:#aaa6bb;line-height:1.6}
+.auth-form{display:grid;gap:16px;margin-top:26px}
+.auth-form label{display:grid;gap:8px;color:#d8d4e4;font-size:13px;font-weight:700}
+.auth-form input{width:100%;box-sizing:border-box;border:1px solid #393449;border-radius:12px;background:#11111d;color:#fff;padding:14px 15px;font:inherit;outline:none}
+.auth-form input:focus{border-color:#a78bfa;box-shadow:0 0 0 3px #a78bfa22}
+.auth-submit{border:0;border-radius:12px;background:linear-gradient(110deg,#c5adff,#9c83ed);color:#171323;font-weight:800;padding:15px;cursor:pointer;margin-top:4px}
+.auth-submit:disabled{opacity:.6;cursor:wait}
+.auth-message{margin-top:16px;padding:12px 14px;border-radius:10px;background:#a78bfa18;color:#d9ccff;font-size:13px;line-height:1.5}
+.auth-switch{text-align:center;margin-top:22px;color:#aaa6bb;font-size:13px}
+.auth-switch button{border:0;background:none;color:#c3adff;font-weight:800;cursor:pointer}
+.auth-foot{border-top:1px solid #ffffff12;margin-top:28px;padding-top:18px;text-align:center;color:#777287;font-size:11px}
+.auth-user-bar{position:fixed;z-index:50;right:18px;top:12px;display:flex;align-items:center;gap:12px;padding:8px 10px 8px 14px;border:1px solid #ffffff20;border-radius:12px;background:#171522ee;color:#c9c4d8;font:12px Arial,sans-serif;box-shadow:0 5px 24px #0004}
+.auth-user-bar button{border:0;border-radius:8px;padding:8px 11px;background:#a78bfa;color:#171323;font-weight:800;cursor:pointer}
+@media(max-width:520px){.auth-card{padding:28px 22px}.auth-card h1{font-size:29px}.auth-user-bar{right:8px;top:8px;max-width:calc(100vw - 16px)}}
