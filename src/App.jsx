@@ -11,7 +11,6 @@ const initialPosts = [
   { id: 1, name: 'Kiara Shah', handle: '@kiarashah', initials: 'KS', color: 'peach', time: '12 min ago', text: 'Somewhere between the sunset and my favourite song. That’s my kind of peace. 🌅', tag: '#littlemoments', likes: 248, comments: 32 },
   { id: 2, name: 'Aarav Mehta', handle: '@aaravm', initials: 'AM', color: 'lavender', time: '38 min ago', text: 'Reminder: you’re allowed to grow at your own pace. No race, no rush. ✨', tag: '#mindset', likes: 186, comments: 19 },
 ];
-const initialChats = [{ id: 1, name: 'UCVERSE Global Chat', initials: 'U', color: 'lavender', online: true, messages: [] }];
 function Avatar({ initials, color = 'blue', small = false }) { return <div className={`avatar ${color} ${small ? 'small' : ''}`}>{initials}</div>; }
 function App() {
   const [active, setActive] = useState('Home');
@@ -19,71 +18,143 @@ function App() {
   const [draft, setDraft] = useState('');
   const [liked, setLiked] = useState([]);
   const [following, setFollowing] = useState([]);
-  const [chats, setChats] = useState(initialChats);
-  const [chatId, setChatId] = useState(1);
+  const [chats, setChats] = useState([]);
+  const [chatId, setChatId] = useState(null);
   const [messageDraft, setMessageDraft] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
   const [chatLoading, setChatLoading] = useState(true);
   const [chatError, setChatError] = useState('');
+  const [peopleQuery, setPeopleQuery] = useState('');
+  const [people, setPeople] = useState([]);
+  const [friendRequests, setFriendRequests] = useState([]);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [selectedMembers, setSelectedMembers] = useState([]);
+  const [showGroupCreator, setShowGroupCreator] = useState(false);
   const [joined, setJoined] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [notice, setNotice] = useState('');
   const [showComments, setShowComments] = useState([]);
   const [commentDraft, setCommentDraft] = useState({});
   const [newCommunity, setNewCommunity] = useState('');
-  const currentChat = chats.find(c => c.id === chatId) || chats[0];
+  const currentChat = chats.find(c => c.id === chatId) || chats[0] || { id: null, name: 'Choose a chat', initials: '?', color: 'blue', messages: [], members: [] };
+
+  async function loadInbox(user) {
+    const [membershipResult, requestResult, peopleResult] = await Promise.all([
+      supabase.from('conversation_members').select('conversation_id, role, conversation:conversations(id,kind,title,created_by,created_at)').eq('user_id', user.id),
+      supabase.from('friend_requests').select('id,requester_id,addressee_id,status,created_at').or('requester_id.eq.'+user.id+',addressee_id.eq.'+user.id).order('created_at',{ascending:false}),
+      supabase.from('profiles').select('id,display_name,username').neq('id',user.id).order('username',{ascending:true}).limit(100)
+    ]);
+    if (membershipResult.error) throw membershipResult.error;
+    if (requestResult.error) throw requestResult.error;
+    if (peopleResult.error) throw peopleResult.error;
+    const memberships = membershipResult.data || [];
+    const conversationIds = memberships.map(row => row.conversation_id);
+    const [membersResult, messagesResult] = conversationIds.length ? await Promise.all([
+      supabase.from('conversation_members').select('conversation_id,user_id,role').in('conversation_id',conversationIds),
+      supabase.from('messages').select('id,conversation_id,sender_id,body,created_at').in('conversation_id',conversationIds).order('created_at',{ascending:true}).limit(500)
+    ]) : [{data:[],error:null},{data:[],error:null}];
+    if (membersResult.error) throw membersResult.error;
+    if (messagesResult.error) throw messagesResult.error;
+    const memberIds = [...new Set((membersResult.data || []).map(row=>row.user_id))];
+    const profileResult = memberIds.length ? await supabase.from('profiles').select('id,display_name,username').in('id',memberIds) : {data:[],error:null};
+    if (profileResult.error) throw profileResult.error;
+    const profileMap = Object.fromEntries((profileResult.data || []).map(p=>[p.id,p]));
+    const nextChats = memberships.map(({conversation_id,conversation})=>{
+      const members=(membersResult.data||[]).filter(m=>m.conversation_id===conversation_id);
+      const other=members.find(m=>m.user_id!==user.id);
+      const otherProfile=other ? profileMap[other.user_id] : null;
+      const name=conversation?.kind==='group' ? conversation.title : (otherProfile?.display_name || otherProfile?.username || 'Friend');
+      const messages=(messagesResult.data||[]).filter(m=>m.conversation_id===conversation_id).map(m=>({
+        id:m.id,from:m.sender_id===user.id?'me':'them',text:m.body,sender_id:m.sender_id,
+        sender_name:profileMap[m.sender_id]?.display_name || profileMap[m.sender_id]?.username || 'Member',
+        created_at:m.created_at
+      }));
+      return {id:conversation_id,kind:conversation?.kind||'direct',name,initials:(name||'U').slice(0,2).toUpperCase(),color:conversation?.kind==='group'?'peach':'lavender',messages,members:members.map(m=>m.user_id),created_by:conversation?.created_by};
+    });
+    setChats(nextChats);
+    setFriendRequests(requestResult.data || []);
+    setPeople(peopleResult.data || []);
+    setChatId(previous=>nextChats.some(c=>c.id===previous)?previous:(nextChats[0]?.id||null));
+    setChatLoading(false);
+  }
+
   useEffect(() => {
-    let channel;
-    let alive = true;
-    async function connectChat() {
-      const { data: userData, error: userError } = await supabase.auth.getUser();
-      if (userError || !userData?.user) {
-        if (alive) { setChatError('Please sign in again to use live chat.'); setChatLoading(false); }
-        return;
-      }
-      const user = userData.user;
-      if (alive) setCurrentUser(user);
-      const { data, error } = await supabase.from('chat_messages')
-        .select('id, sender_id, sender_name, body, created_at')
-        .order('created_at', { ascending: true }).limit(100);
-      if (error) {
-        if (alive) { setChatError(error.message); setChatLoading(false); }
-        return;
-      }
-      if (alive) {
-        setChats([{ id: 1, name: 'UCVERSE Global Chat', initials: 'U', color: 'lavender', online: true,
-          messages: (data || []).map(row => ({ id: row.id, from: row.sender_id === user.id ? 'me' : 'them', text: row.body, sender_name: row.sender_name, created_at: row.created_at })) }]);
-        setChatLoading(false);
-      }
-      channel = supabase.channel('ucverse-global-chat')
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, payload => {
-          const row = payload.new;
-          if (!alive) return;
-          setChats(previous => previous.map(chat => chat.id !== 1 ? chat : ({
-            ...chat,
-            messages: chat.messages.some(message => message.id === row.id) ? chat.messages :
-              [...chat.messages, { id: row.id, from: row.sender_id === user.id ? 'me' : 'them', text: row.body, sender_name: row.sender_name, created_at: row.created_at }]
-          })));
+    let alive=true;
+    let messageChannel;
+    let requestChannel;
+    async function connectChat(){
+      const {data,error}=await supabase.auth.getUser();
+      if(error||!data?.user){if(alive){setChatError('Please sign in again to use messages.');setChatLoading(false);}return;}
+      const user=data.user;
+      if(alive)setCurrentUser(user);
+      const displayName=user.user_metadata?.display_name || user.email?.split('@')[0] || 'Member';
+      const username=user.user_metadata?.username || 'member_'+user.id.slice(0,8);
+      const {error:profileError}=await supabase.from('profiles').upsert({id:user.id,display_name:displayName,username},{onConflict:'id'});
+      if(profileError){if(alive){setChatError('Profile setup: '+profileError.message);setChatLoading(false);}return;}
+      try{await loadInbox(user);}catch(err){if(alive){setChatError(err.message||'Could not load messages.');setChatLoading(false);}return;}
+      messageChannel=supabase.channel('ucverse-private-messages-'+user.id)
+        .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},payload=>{
+          const row=payload.new;if(!alive)return;
+          setChats(previous=>previous.map(chat=>chat.id!==row.conversation_id?chat:{
+            ...chat,messages:chat.messages.some(m=>m.id===row.id)?chat.messages:[...chat.messages,{
+              id:row.id,from:row.sender_id===user.id?'me':'them',text:row.body,sender_id:row.sender_id,
+              sender_name:row.sender_id===user.id?displayName:(people.find(p=>p.id===row.sender_id)?.display_name||'Member'),created_at:row.created_at
+            }]
+          }));
         }).subscribe();
+      requestChannel=supabase.channel('ucverse-friend-requests-'+user.id)
+        .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests'},()=>{if(alive)loadInbox(user).catch(err=>setChatError(err.message));}).subscribe();
     }
     connectChat();
-    return () => { alive = false; if (channel) supabase.removeChannel(channel); };
+    return()=>{alive=false;if(messageChannel)supabase.removeChannel(messageChannel);if(requestChannel)supabase.removeChannel(requestChannel);};
   }, []);
-  const publish = () => {
-    if (!draft.trim()) return;
-    setPosts([{ id: Date.now(), name: 'You', handle: '@you', initials: 'U', color: 'blue', time: 'Just now', text: draft.trim(), tag: '#myucverse', likes: 0, comments: 0 }, ...posts]);
-    setDraft('');
-  };
+
   const sendMessage = async () => {
-    const body = messageDraft.trim();
-    if (!body || !currentUser) return;
+    const body=messageDraft.trim();
+    if(!body||!currentUser||!currentChat.id)return;
     setChatError('');
-    const senderName = currentUser.user_metadata?.display_name || currentUser.email?.split('@')[0] || 'Member';
-    const { error } = await supabase.from('chat_messages').insert({
-      sender_id: currentUser.id, sender_name: senderName, body
-    });
-    if (error) { setChatError(error.message); return; }
+    const {data,error}=await supabase.from('messages').insert({conversation_id:currentChat.id,sender_id:currentUser.id,body}).select('id,conversation_id,sender_id,body,created_at').single();
+    if(error){setChatError(error.message);return;}
+    setChats(previous=>previous.map(chat=>chat.id!==currentChat.id?chat:{
+      ...chat,messages:chat.messages.some(m=>m.id===data.id)?chat.messages:[...chat.messages,{id:data.id,from:'me',text:data.body,sender_id:data.sender_id,sender_name:'You',created_at:data.created_at}]
+    }));
     setMessageDraft('');
+  };
+
+  const sendFriendRequest = async person => {
+    setChatError('');
+    const {error}=await supabase.from('friend_requests').insert({requester_id:currentUser.id,addressee_id:person.id});
+    if(error){setChatError(error.code==='23505'?'A request already exists.':error.message);return;}
+    setNotice('Friend request sent to '+(person.display_name||person.username)+'.');
+    await loadInbox(currentUser);
+  };
+  const respondToRequest = async (requestId,status) => {
+    const {error}=await supabase.from('friend_requests').update({status,updated_at:new Date().toISOString()}).eq('id',requestId);
+    if(error){setChatError(error.message);return;}
+    await loadInbox(currentUser);
+  };
+  const startDirectChat = async person => {
+    const existing=chats.find(c=>c.kind==='direct'&&c.members.includes(person.id));
+    if(existing){setChatId(existing.id);return;}
+    const {data:conversation,error}=await supabase.from('conversations').insert({kind:'direct',created_by:currentUser.id}).select('id').single();
+    if(error){setChatError(error.message);return;}
+    const {error:memberError}=await supabase.from('conversation_members').insert([{conversation_id:conversation.id,user_id:currentUser.id,role:'owner'},{conversation_id:conversation.id,user_id:person.id,role:'member'}]);
+    if(memberError){setChatError(memberError.message);return;}
+    await loadInbox(currentUser);
+    setChatId(conversation.id);
+  };
+  const createGroup = async () => {
+    const title=newGroupName.trim();
+    if(!title||!selectedMembers.length||!currentUser)return;
+    const {data:conversation,error}=await supabase.from('conversations').insert({kind:'group',title,created_by:currentUser.id}).select('id').single();
+    if(error){setChatError(error.message);return;}
+    const rows=[{conversation_id:conversation.id,user_id:currentUser.id,role:'owner'},...selectedMembers.map(id=>({conversation_id:conversation.id,user_id:id,role:'member'}))];
+    const {error:memberError}=await supabase.from('conversation_members').insert(rows);
+    if(memberError){setChatError(memberError.message);return;}
+    setNewGroupName('');setSelectedMembers([]);setShowGroupCreator(false);
+    await loadInbox(currentUser);
+    setChatId(conversation.id);
+    setNotice('Your group is ready! ✨');
   };
   const nav = [['⌂','Home'],['◎','Explore'],['▤','Communities'],['▣','Messages'],['♫','Music'],['◉','Reels'],['♟','Games'],['◌','Hangout']];
   const communities = [{id:1,name:'Creative Corner',desc:'A home for artists, designers & dreamers.',members:'12.8k',icon:'🎨'}, {id:2,name:'Late Night Talks',desc:'Thoughts that only make sense after midnight.',members:'8.2k',icon:'🌙'}, {id:3,name:'Music Lovers',desc:'Discover tracks and share your playlists.',members:'6.4k',icon:'🎧'}, {id:4,name:'Gaming Zone',desc:'Casual games, chess and friendly challenges.',members:'4.1k',icon:'🎮'}];
@@ -101,7 +172,29 @@ function App() {
       {notice && <div className="notice-bar">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
       <div className="content-grid">
         {active==='Music' ? <section className="music-view"><div className="music-heading"><span className="eyebrow">UCVERSE MUSIC</span><h1>Your sound. <span>Your space.</span></h1><p>Listen to music without leaving your UCVERSE.</p></div><div className="music-frame-wrap"><iframe className="music-frame" src="https://saaz-next.vercel.app/" title="Saaz music player" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" allowFullScreen loading="lazy" /></div><p className="music-fallback">If the player does not load here, <a href="https://saaz-next.vercel.app/" target="_blank" rel="noreferrer">open Saaz in a new tab</a>.</p></section>
-        : active==='Messages' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">YOUR CONNECTIONS</span><h1>Messages <span>& chats.</span></h1><p>Pick a conversation and say hello.</p></div><div className="messenger"><div className="chat-list"><div className="chat-list-head"><b>Inbox</b><span>✦ LIVE</span></div>{chats.map(c=><button key={c.id} className={chatId===c.id?'chat-person selected':'chat-person'} onClick={()=>setChatId(c.id)}><Avatar initials={c.initials} color={c.color}/><span className="chat-person-info"><b>{c.name}</b><small>{c.messages[c.messages.length-1]?.text || 'Say hello to everyone'}</small></span><i className="online-dot"/></button>)}</div><div className="chat-window"><div className="chat-window-head"><Avatar initials={currentChat.initials} color={currentChat.color} small/><div><b>{currentChat.name}</b><small>● Real-time community chat</small></div></div><div className="chat-messages">{chatLoading ? <div className="chat-state">Connecting to live chat…</div> : currentChat.messages.length === 0 ? <div className="chat-state">No messages yet. Be the first to say hello! 👋</div> : currentChat.messages.map((m,i)=><div key={m.id || i} className={m.from==='me'?'bubble-row mine':'bubble-row'}><div className="message-bubble">{m.from !== 'me' && <small className="chat-sender">{m.sender_name || 'Member'}</small>}{m.text}</div></div>)}</div>{chatError && <div className="chat-error">{chatError}</div>}<div className="chat-compose"><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>e.key==='Enter'&&sendMessage()} placeholder="Write a message..." maxLength={2000} /><button onClick={sendMessage} disabled={!messageDraft.trim() || !currentUser}>Send ↗</button></div></div></div></section>
+        : active==='Messages' ? <section className="full-page">
+          <div className="page-intro"><span className="eyebrow">YOUR CONNECTIONS</span><h1>Private messages <span>& groups.</span></h1><p>Chat one-to-one with friends or make your own group.</p></div>
+          <div className="messenger private-messenger">
+            <div className="chat-list">
+              <div className="chat-list-head"><b>Inbox</b><button onClick={()=>setShowGroupCreator(v=>!v)}>＋ New group</button></div>
+              {chatLoading?<div className="chat-state">Loading your chats…</div>:chats.length===0?<div className="chat-state">No conversations yet. Find a friend below to start one.</div>:chats.map(c=><button key={c.id} className={chatId===c.id?'chat-person selected':'chat-person'} onClick={()=>setChatId(c.id)}><Avatar initials={c.initials} color={c.color}/><span className="chat-person-info"><b>{c.name}</b><small>{c.messages[c.messages.length-1]?.text || (c.kind==='group'?'Your group is ready':'Start a private conversation')}</small></span><i className="online-dot"/></button>)}
+              {showGroupCreator&&<div className="group-creator"><b>Create your group</b><input value={newGroupName} onChange={e=>setNewGroupName(e.target.value)} placeholder="Group name" maxLength={60}/><small>Select members</small><div className="member-picker">{people.filter(p=>friendRequests.some(r=>r.status==='accepted'&&((r.requester_id===currentUser?.id&&r.addressee_id===p.id)||(r.addressee_id===currentUser?.id&&r.requester_id===p.id)))).map(p=><label key={p.id}><input type="checkbox" checked={selectedMembers.includes(p.id)} onChange={e=>setSelectedMembers(prev=>e.target.checked?[...prev,p.id]:prev.filter(id=>id!==p.id))}/>{p.display_name||p.username}</label>)}</div><button onClick={createGroup} disabled={!newGroupName.trim()||!selectedMembers.length}>Create group ↗</button></div>}
+              <div className="people-search"><b>Find people</b><input value={peopleQuery} onChange={e=>setPeopleQuery(e.target.value)} placeholder="Search username or name…"/>{people.filter(p=>(p.display_name||'').toLowerCase().includes(peopleQuery.toLowerCase())||(p.username||'').toLowerCase().includes(peopleQuery.toLowerCase())).slice(0,12).map(p=>{
+                const request=friendRequests.find(r=>(r.requester_id===currentUser?.id&&r.addressee_id===p.id)||(r.addressee_id===currentUser?.id&&r.requester_id===p.id));
+                const isFriend=request?.status==='accepted';
+                const incoming=request?.addressee_id===currentUser?.id&&request?.status==='pending';
+                return <div className="people-result" key={p.id}><span><b>{p.display_name||p.username||'Member'}</b><small>@{p.username||'member'}</small></span>{isFriend?<button onClick={()=>startDirectChat(p)}>Message</button>:incoming?<div className="request-actions"><button onClick={()=>respondToRequest(request.id,'accepted')}>Accept</button><button onClick={()=>respondToRequest(request.id,'rejected')}>Decline</button></div>:request?.status==='pending'?<small>Request sent</small>:<button onClick={()=>sendFriendRequest(p)}>＋ Add</button>}</div>;
+              })}</div>
+              {friendRequests.some(r=>r.addressee_id===currentUser?.id&&r.status==='pending')&&<div className="incoming-requests"><b>Friend requests</b>{friendRequests.filter(r=>r.addressee_id===currentUser?.id&&r.status==='pending').map(r=>{const p=people.find(x=>x.id===r.requester_id);return <div className="people-result" key={r.id}><span>{p?.display_name||p?.username||'New member'}</span><div className="request-actions"><button onClick={()=>respondToRequest(r.id,'accepted')}>Accept</button><button onClick={()=>respondToRequest(r.id,'rejected')}>Decline</button></div></div>})}</div>}
+            </div>
+            <div className="chat-window">
+              <div className="chat-window-head"><Avatar initials={currentChat.initials} color={currentChat.color} small/><div><b>{currentChat.name}</b><small>{currentChat.kind==='group'?'✦ Group conversation':'🔒 Private conversation'}</small></div></div>
+              <div className="chat-messages">{!currentChat.id?<div className="chat-state">Choose a conversation or message a friend to begin. 💬</div>:chatLoading?<div className="chat-state">Connecting…</div>:currentChat.messages.length===0?<div className="chat-state">No messages yet. Say hello! 👋</div>:currentChat.messages.map((m,i)=><div key={m.id||i} className={m.from==='me'?'bubble-row mine':'bubble-row'}><div className="message-bubble">{m.from!=='me'&&<small className="chat-sender">{m.sender_name||'Member'}</small>}{m.text}</div></div>)}</div>
+              {chatError&&<div className="chat-error">{chatError}</div>}
+              <div className="chat-compose"><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>e.key==='Enter'&&sendMessage()} placeholder={currentChat.id?'Write a message…':'Select a chat first'} maxLength={2000} disabled={!currentChat.id}/><button onClick={sendMessage} disabled={!messageDraft.trim()||!currentChat.id||!currentUser}>Send ↗</button></div>
+            </div>
+          </div>
+        </section>
         : active==='Communities' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">FIND YOUR PEOPLE</span><h1>Communities <span>you belong.</span></h1><p>Join spaces built around the things you love.</p></div><div className="community-create"><input value={newCommunity} onChange={e=>setNewCommunity(e.target.value)} placeholder="Name your new community..." /><button onClick={()=>{if(newCommunity.trim()){setNotice('Community idea saved locally: '+newCommunity);setNewCommunity('')}}}>＋ Create</button></div><div className="community-grid">{communities.map(c=><article className="community-card" key={c.id}><div className="community-icon">{c.icon}</div><h3>{c.name}</h3><p>{c.desc}</p><div className="community-foot"><small>👥 {c.members} members</small><button className={joined.includes(c.id)?'joined-btn':'join-btn'} onClick={()=>setJoined(joined.includes(c.id)?joined.filter(x=>x!==c.id):[...joined,c.id])}>{joined.includes(c.id)?'Joined ✓':'Join +'}</button></div></article>)}</div></section>
         : active==='Explore' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">DISCOVER SOMETHING NEW</span><h1>Explore <span>your universe.</span></h1><p>People, ideas and conversations worth finding.</p></div><div className="explore-grid"><div className="explore-feature"><span>✦ FEATURED COMMUNITY</span><h2>Creative Corner</h2><p>Meet people who turn imagination into something real.</p><button onClick={()=>setActive('Communities')}>Explore communities ↗</button></div><div className="explore-feature explore-pink"><span>✦ FIND YOUR CIRCLE</span><h2>People you may know</h2><p>Start a conversation. Make a new connection.</p><button onClick={()=>setActive('Messages')}>Open messages ↗</button></div></div><h2 className="subheading">People to discover</h2><div className="discover-list">{people.filter(p=>p.name.toLowerCase().includes(searchTerm.toLowerCase())||p.handle.includes(searchTerm.toLowerCase())).map(p=><div className="discover-person" key={p.handle}><Avatar initials={p.initials} color={p.color}/><div><b>{p.name}</b><small>{p.handle} · {p.note}</small></div><button className="join-btn" onClick={()=>setFollowing(following.includes(p.handle)?following.filter(x=>x!==p.handle):[...following,p.handle])}>{following.includes(p.handle)?'Following ✓':'Follow +'}</button></div>)}</div></section>
         : active==='Reels' ? <section className="full-page"><div className="page-intro"><span className="eyebrow">SHORT FORM STORIES</span><h1>Reels <span>in motion.</span></h1><p>Quick moments from around your universe.</p></div><div className="reel-grid"><div className="reel-tile reel-one"><span>✦ UCVERSE MOMENTS</span><b>Make every little moment count. 🌅</b><small>By @kiarashah · ♡ 2.4k</small></div><div className="reel-tile reel-two"><span>✦ CREATIVE LIFE</span><b>POV: you finally follow your dream ✨</b><small>By @aaravm · ♡ 1.8k</small></div><div className="reel-tile reel-three"><span>✦ MUSIC VIBES</span><b>That one song on repeat 🎧</b><small>By @rey.exe · ♡ 986</small></div></div><p className="prototype-note">Reels preview — video uploads and playback will be connected in a later build.</p></section>
