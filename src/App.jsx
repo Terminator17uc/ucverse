@@ -46,13 +46,21 @@ function App() {
       <main className="main-area">
         <header className="topbar"><div className="mobile-brand">UC<span>VERSE</span></div><div className="search"><span>⌕</span><input placeholder="Search people, posts, communities..." /></div><div className="top-actions"><button className="icon-btn" aria-label="Notifications">♧<i /></button><button className="top-avatar">U</button></div></header>
         <div className="content-grid">
-          <section className="feed-column">
+          {active === 'Music' ? (
+            <section className="music-view">
+              <div className="music-heading"><span className="eyebrow">UCVERSE MUSIC</span><h1>Your sound. <span>Your space.</span></h1><p>Listen to music without leaving your UCVERSE.</p></div>
+              <div className="music-frame-wrap"><iframe className="music-frame" src="https://saaz-next.vercel.app/" title="Saaz music player" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" allowFullScreen loading="lazy" /></div>
+              <p className="music-fallback">If the player does not load here, <a href="https://saaz-next.vercel.app/" target="_blank" rel="noreferrer">open Saaz in a new tab</a>.</p>
+            </section>
+          ) : (
+            <section className="feed-column">
             <div className="welcome-row"><div><div className="eyebrow">MONDAY, YOUR WAY ✦</div><h1>{active === 'Home' ? 'Your universe.' : active + '.'} <span>In your orbit.</span></h1><p>A little space for everything that makes you, you.</p></div><div className="weather-chip">✦ <span>YOUR SPACE</span></div></div>
             <div className="stories"><div className="story add-story"><div className="story-ring add-ring">＋</div><span>Your story</span></div>{people.map(p => <button className="story" key={p.handle}><div className="story-ring"><Avatar initials={p.initials} color={p.color} /></div><span>{p.name.split(' ')[0]}</span></button>)}</div>
             <div className="section-heading"><div><span className="eyebrow">THE LATEST</span><h2>Your feed</h2></div><button className="sort-btn">For you⌄</button></div>
             <div className="composer"><div className="composer-top"><Avatar initials="U" /><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="What’s happening in your universe?" rows="2" /></div><div className="composer-bottom"><div className="composer-tools"><button>▧ <span>Photo</span></button><button>♫ <span>Music</span></button><button>☻ <span>Mood</span></button></div><button className="publish-btn" onClick={publish} disabled={!draft.trim()}>Share post ↗</button></div></div>
             <div className="posts">{posts.map(post => <article className="post-card" key={post.id}><div className="post-head"><Avatar initials={post.initials} color={post.color} /><div className="post-author"><b>{post.name} <span className="verified">✦</span></b><small>{post.handle} · {post.time}</small></div><button className="more-btn">•••</button></div><p className="post-text">{post.text}</p><a className="post-tag" href="#">{post.tag}</a><div className="post-actions"><button onClick={() => setLiked(liked.includes(post.id) ? liked.filter(id => id !== post.id) : [...liked, post.id])} className={liked.includes(post.id) ? 'liked' : ''}>{liked.includes(post.id) ? '♥' : '♡'} <span>{post.likes + (liked.includes(post.id) ? 1 : 0)}</span></button><button>▢ <span>{post.comments} comments</span></button><button>↗ <span>Share</span></button><button className="save-btn">⌑</button></div></article>)}</div>
           </section>
+          )}
 
           <aside className="right-column"><div className="side-panel"><div className="panel-title"><div><span className="eyebrow">YOUR CIRCLE</span><h3>People to know</h3></div><button>See all</button></div>{people.map(p => <div className="person-row" key={p.handle}><Avatar initials={p.initials} color={p.color} small /><div className="person-info"><b>{p.name}</b><small>{p.note}</small></div><button className={following.includes(p.handle) ? 'follow-btn following' : 'follow-btn'} onClick={() => setFollowing(following.includes(p.handle) ? following.filter(x => x !== p.handle) : [...following, p.handle])}>{following.includes(p.handle) ? '✓' : '+'}</button></div>)}</div>
             <div className="event-card"><div className="event-glow">♫</div><span className="eyebrow">A SPACE FOR YOUR SOUND</span><h3>What’s your<br/>current vibe?</h3><p>Share a track. Find your people. Feel the moment.</p><button onClick={() => setActive('Music')}>Explore music ↗</button></div>
