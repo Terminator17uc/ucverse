@@ -93,12 +93,18 @@ function App() {
       if(profileError){if(alive){setChatError('Profile setup: '+profileError.message);setChatLoading(false);}return;}
       try{await loadInbox(user);}catch(err){if(alive){setChatError(err.message||'Could not load messages.');setChatLoading(false);}return;}
       messageChannel=supabase.channel('ucverse-private-messages-'+user.id)
-        .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},payload=>{
+        .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},async payload=>{
           const row=payload.new;if(!alive)return;
+          let senderName=displayName;
+          if(row.sender_id!==user.id){
+            const {data:senderProfile}=await supabase.from('profiles').select('display_name,username').eq('id',row.sender_id).maybeSingle();
+            senderName=senderProfile?.display_name||senderProfile?.username||'Member';
+          }
+          if(!alive)return;
           setChats(previous=>previous.map(chat=>chat.id!==row.conversation_id?chat:{
             ...chat,messages:chat.messages.some(m=>m.id===row.id)?chat.messages:[...chat.messages,{
               id:row.id,from:row.sender_id===user.id?'me':'them',text:row.body,sender_id:row.sender_id,
-              sender_name:row.sender_id===user.id?displayName:(people.find(p=>p.id===row.sender_id)?.display_name||'Member'),created_at:row.created_at
+              sender_name:senderName,created_at:row.created_at
             }]
           }));
         }).subscribe();
@@ -123,6 +129,11 @@ function App() {
 
   const sendFriendRequest = async person => {
     setChatError('');
+    const previous=friendRequests.find(r=>r.requester_id===currentUser.id&&r.addressee_id===person.id);
+    if(previous?.status==='rejected'){
+      const {error:deleteError}=await supabase.from('friend_requests').delete().eq('id',previous.id);
+      if(deleteError){setChatError(deleteError.message);return;}
+    }
     const {error}=await supabase.from('friend_requests').insert({requester_id:currentUser.id,addressee_id:person.id});
     if(error){setChatError(error.code==='23505'?'A request already exists.':error.message);return;}
     setNotice('Friend request sent to '+(person.display_name||person.username)+'.');
