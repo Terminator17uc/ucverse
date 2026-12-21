@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 
 const people = [
   { name: 'Aarav Mehta', handle: '@aaravm', initials: 'AM', color: 'lavender', note: 'Building something new ✨' },
