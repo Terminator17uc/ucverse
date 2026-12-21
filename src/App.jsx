@@ -28,6 +28,11 @@ function App() {
   const [people, setPeople] = useState([]);
   const [friendRequests, setFriendRequests] = useState([]);
   const [newGroupName, setNewGroupName] = useState('');
+  const [groupDescription, setGroupDescription] = useState('');
+  const [replyTo, setReplyTo] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [groupMemberToAdd, setGroupMemberToAdd] = useState('');
   const [selectedMembers, setSelectedMembers] = useState([]);
   const [showGroupCreator, setShowGroupCreator] = useState(false);
   const [joined, setJoined] = useState([]);
@@ -40,7 +45,7 @@ function App() {
 
   async function loadInbox(user) {
     const [membershipResult, requestResult, peopleResult] = await Promise.all([
-      supabase.from('conversation_members').select('conversation_id, role, conversation:conversations(id,kind,title,created_by,created_at)').eq('user_id', user.id),
+      supabase.from('conversation_members').select('conversation_id, role, conversation:conversations(id,kind,title,description,avatar_url,invite_code,pinned_message_id,created_by,created_at)').eq('user_id', user.id),
       supabase.from('friend_requests').select('id,requester_id,addressee_id,status,created_at').or('requester_id.eq.'+user.id+',addressee_id.eq.'+user.id).order('created_at',{ascending:false}),
       supabase.from('profiles').select('id,display_name,username').neq('id',user.id).order('username',{ascending:true}).limit(100)
     ]);
@@ -51,7 +56,7 @@ function App() {
     const conversationIds = memberships.map(row => row.conversation_id);
     const [membersResult, messagesResult] = conversationIds.length ? await Promise.all([
       supabase.from('conversation_members').select('conversation_id,user_id,role').in('conversation_id',conversationIds),
-      supabase.from('messages').select('id,conversation_id,sender_id,body,created_at').in('conversation_id',conversationIds).order('created_at',{ascending:true}).limit(500)
+      supabase.from('messages').select('id,conversation_id,sender_id,body,reply_to_id,edited_at,deleted_at,created_at').in('conversation_id',conversationIds).order('created_at',{ascending:true}).limit(500)
     ]) : [{data:[],error:null},{data:[],error:null}];
     if (membersResult.error) throw membersResult.error;
     if (messagesResult.error) throw messagesResult.error;
@@ -65,11 +70,11 @@ function App() {
       const otherProfile=other ? profileMap[other.user_id] : null;
       const name=conversation?.kind==='group' ? conversation.title : (otherProfile?.display_name || otherProfile?.username || 'Friend');
       const messages=(messagesResult.data||[]).filter(m=>m.conversation_id===conversation_id).map(m=>({
-        id:m.id,from:m.sender_id===user.id?'me':'them',text:m.body,sender_id:m.sender_id,
+        id:m.id,from:m.sender_id===user.id?'me':'them',text:m.deleted_at?'This message was deleted':m.body,sender_id:m.sender_id,reply_to_id:m.reply_to_id,edited_at:m.edited_at,deleted_at:m.deleted_at,
         sender_name:profileMap[m.sender_id]?.display_name || profileMap[m.sender_id]?.username || 'Member',
         created_at:m.created_at
       }));
-      return {id:conversation_id,kind:conversation?.kind||'direct',name,initials:(name||'U').slice(0,2).toUpperCase(),color:conversation?.kind==='group'?'peach':'lavender',messages,members:members.map(m=>m.user_id),created_by:conversation?.created_by};
+      return {id:conversation_id,kind:conversation?.kind||'direct',name,description:conversation?.description||'',avatar_url:conversation?.avatar_url,invite_code:conversation?.invite_code,pinned_message_id:conversation?.pinned_message_id,initials:(name||'U').slice(0,2).toUpperCase(),color:conversation?.kind==='group'?'peach':'lavender',messages,members:members.map(m=>m.user_id),memberRows:members,role:members.find(m=>m.user_id===user.id)?.role||'member',created_by:conversation?.created_by};
     });
     setChats(nextChats);
     setFriendRequests(requestResult.data || []);
@@ -119,7 +124,7 @@ function App() {
     const body=messageDraft.trim();
     if(!body||!currentUser||!currentChat.id)return;
     setChatError('');
-    const {data,error}=await supabase.from('messages').insert({conversation_id:currentChat.id,sender_id:currentUser.id,body}).select('id,conversation_id,sender_id,body,created_at').single();
+    const {data,error}=await supabase.from('messages').insert({conversation_id:currentChat.id,sender_id:currentUser.id,body,reply_to_id:replyTo?.id||null}).select('id,conversation_id,sender_id,body,reply_to_id,created_at').single();
     if(error){setChatError(error.message);return;}
     setChats(previous=>previous.map(chat=>chat.id!==currentChat.id?chat:{
       ...chat,messages:chat.messages.some(m=>m.id===data.id)?chat.messages:[...chat.messages,{id:data.id,from:'me',text:data.body,sender_id:data.sender_id,sender_name:'You',created_at:data.created_at}]
@@ -153,6 +158,41 @@ function App() {
     if(memberError){setChatError(memberError.message);return;}
     await loadInbox(currentUser);
     setChatId(conversation.id);
+  };
+  const updateGroupDetails = async () => {
+    if(!currentChat.id||currentChat.kind!=='group'||currentChat.role!=='owner')return;
+    const {error}=await supabase.from('conversations').update({title:currentChat.name,description:groupDescription}).eq('id',currentChat.id);
+    if(error){setChatError(error.message);return;} await loadInbox(currentUser);setNotice('Group details updated ✨');
+  };
+  const addGroupMember = async () => {
+    if(!groupMemberToAdd||!currentChat.id||!['owner','admin'].includes(currentChat.role))return;
+    const {error}=await supabase.from('conversation_members').insert({conversation_id:currentChat.id,user_id:groupMemberToAdd,role:'member'});
+    if(error){setChatError(error.message);return;}setGroupMemberToAdd('');await loadInbox(currentUser);setNotice('Member added to group.');
+  };
+  const changeMemberRole = async (memberId,role) => {
+    const {error}=await supabase.from('conversation_members').update({role}).eq('conversation_id',currentChat.id).eq('user_id',memberId);
+    if(error){setChatError(error.message);return;}await loadInbox(currentUser);
+  };
+  const removeGroupMember = async memberId => {
+    const {error}=await supabase.from('conversation_members').delete().eq('conversation_id',currentChat.id).eq('user_id',memberId);
+    if(error){setChatError(error.message);return;}await loadInbox(currentUser);
+  };
+  const pinMessage = async messageId => {
+    const {error}=await supabase.from('conversations').update({pinned_message_id:messageId}).eq('id',currentChat.id);
+    if(error){setChatError(error.message);return;}await loadInbox(currentUser);setNotice('Message pinned.');
+  };
+  const deleteMessage = async messageId => {
+    const {error}=await supabase.from('messages').update({body:'',deleted_at:new Date().toISOString()}).eq('id',messageId).eq('sender_id',currentUser.id);
+    if(error){setChatError(error.message);return;}await loadInbox(currentUser);
+  };
+  const saveEditedMessage = async () => {
+    const {error}=await supabase.from('messages').update({body:editDraft.trim(),edited_at:new Date().toISOString()}).eq('id',editingMessage).eq('sender_id',currentUser.id);
+    if(error){setChatError(error.message);return;}setEditingMessage(null);setEditDraft('');await loadInbox(currentUser);
+  };
+  const toggleReaction = async (messageId,emoji) => {
+    const {data}=await supabase.from('message_reactions').select('id').eq('message_id',messageId).eq('user_id',currentUser.id).eq('emoji',emoji).maybeSingle();
+    const result=data?await supabase.from('message_reactions').delete().eq('id',data.id):await supabase.from('message_reactions').insert({message_id:messageId,user_id:currentUser.id,emoji});
+    if(result.error)setChatError(result.error.message);
   };
   const createGroup = async () => {
     const title=newGroupName.trim();
