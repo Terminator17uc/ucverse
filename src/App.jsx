@@ -43,6 +43,18 @@ function App() {
   const [newCommunity, setNewCommunity] = useState('');
   const currentChat = chats.find(c => c.id === chatId) || chats[0] || { id: null, name: 'Choose a chat', initials: '?', color: 'blue', messages: [], members: [] };
 
+  const publish = () => {
+    const text = draft.trim();
+    if (!text) return;
+    const displayName = currentUser?.user_metadata?.display_name || currentUser?.user_metadata?.username || currentUser?.email?.split('@')[0] || 'You';
+    const handle = '@' + displayName.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const initials = displayName.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+    const newPost = { id: `post-${Date.now()}`, name: displayName, handle, initials: initials || 'U', color: 'lavender', time: 'just now', text, tag: '', likes: 0, comments: 0 };
+    setPosts(previous => [newPost, ...previous]);
+    setDraft('');
+    setNotice('Your post has been shared! ✨');
+  };
+
   async function loadInbox(user) {
     const [membershipResult, requestResult, peopleResult] = await Promise.all([
       supabase.from('conversation_members').select('conversation_id, role, conversation:conversations(id,kind,title,description,avatar_url,invite_code,pinned_message_id,created_by,created_at)').eq('user_id', user.id),
