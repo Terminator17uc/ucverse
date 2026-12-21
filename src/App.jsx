@@ -224,7 +224,7 @@ function App() {
     setChatId(conversation.id);
     setNotice('Your group is ready! ✨');
   };
-  const nav = [['⌂','Home'],['◎','Explore'],['▤','Communities'],['▣','Messages'],['♫','Music'],['◉','Reels'],['♟','Games'],['◌','Hangout']];
+  const nav = [['⌂','Home'],['◎','Explore'],['▤','Communities'],['▣','Messages'],['♫','Music'],['▣','Movies'],['◉','Reels'],['♟','Games'],['◌','Hangout']];
   const communities = [{id:1,name:'Creative Corner',desc:'A home for artists, designers & dreamers.',members:'12.8k',icon:'🎨'}, {id:2,name:'Late Night Talks',desc:'Thoughts that only make sense after midnight.',members:'8.2k',icon:'🌙'}, {id:3,name:'Music Lovers',desc:'Discover tracks and share your playlists.',members:'6.4k',icon:'🎧'}, {id:4,name:'Gaming Zone',desc:'Casual games, chess and friendly challenges.',members:'4.1k',icon:'🎮'}];
   const pageTitle = active === 'Home' ? 'Your universe.' : active + '.';
   return <div className="app-shell">
@@ -240,6 +240,7 @@ function App() {
       {notice && <div className="notice-bar">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
       <div className="content-grid">
         {active==='Music' ? <section className="music-view"><div className="music-heading"><span className="eyebrow">UCVERSE MUSIC</span><h1>Your sound. <span>Your space.</span></h1><p>Listen to music without leaving your UCVERSE.</p></div><div className="music-frame-wrap"><iframe className="music-frame" src="https://saaz-next.vercel.app/" title="Saaz music player" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" allowFullScreen loading="lazy" /></div><p className="music-fallback">If the player does not load here, <a href="https://saaz-next.vercel.app/" target="_blank" rel="noreferrer">open Saaz in a new tab</a>.</p></section>
+        : active==='Movies' ? <section className="music-view"><div className="music-heading"><span className="eyebrow">UCVERSE MOVIES</span><h1>Movie night. <span>Your space.</span></h1><p>Open GhostFlix from inside UCVERSE.</p></div><div className="music-frame-wrap"><iframe className="music-frame" src="https://ghostflix.cx/" title="GhostFlix movies" allow="fullscreen; picture-in-picture" allowFullScreen loading="lazy" referrerPolicy="no-referrer" /></div><p className="music-fallback">If GhostFlix does not load here, <a href="https://ghostflix.cx/" target="_blank" rel="noreferrer">open GhostFlix in a new tab</a>.</p></section>
         : active==='Messages' ? <section className="full-page">
           <div className="page-intro"><span className="eyebrow">YOUR CONNECTIONS</span><h1>Private messages <span>& groups.</span></h1><p>Chat one-to-one with friends or make your own group.</p></div>
           <div className="messenger private-messenger">
