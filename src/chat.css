@@ -1,1 +1,22 @@
 .chat-list-head span{font-size:10px;font-weight:800;letter-spacing:1px;color:#9c83f7}.chat-state{margin:auto;text-align:center;color:#89869b;font-size:13px;padding:24px}.chat-sender{display:block;font-size:10px;font-weight:800;color:#c0aaff;margin-bottom:5px}.chat-error{padding:8px 14px;color:#ff9eae;font-size:12px;background:#3a1824}.chat-messages{display:flex;flex-direction:column;gap:10px;overflow-y:auto}.chat-window{min-height:420px}.chat-compose input{min-width:0}.chat-compose button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Private inbox, friend requests and user-created groups */
+.private-messenger{align-items:stretch}
+.private-messenger .chat-list{max-height:760px;overflow-y:auto}
+.private-messenger .chat-list-head{display:flex;align-items:center;justify-content:space-between}
+.private-messenger .chat-list-head button,.group-creator>button{border:0;border-radius:10px;padding:8px 11px;background:#8d78ef;color:#fff;font-weight:700;cursor:pointer;font-size:11px}
+.group-creator,.people-search,.incoming-requests{padding:14px;border-top:1px solid rgba(150,140,180,.16)}
+.group-creator>b,.people-search>b,.incoming-requests>b{display:block;margin-bottom:10px;font-size:13px}
+.group-creator>input,.people-search>input{width:100%;box-sizing:border-box;border:1px solid rgba(150,140,180,.25);background:rgba(255,255,255,.04);color:inherit;border-radius:9px;padding:10px;margin:8px 0}
+.group-creator>small{color:#999;font-size:11px}
+.member-picker{display:flex;flex-direction:column;gap:7px;max-height:130px;overflow:auto;margin:10px 0}
+.member-picker label{display:flex;gap:8px;align-items:center;font-size:12px}
+.group-creator>button:disabled{opacity:.45;cursor:not-allowed}
+.people-result{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid rgba(150,140,180,.12)}
+.people-result>span{display:flex;flex-direction:column;min-width:0}
+.people-result b{font-size:12px}
+.people-result small{font-size:10px;color:#999}
+.people-result>button,.request-actions button{border:0;border-radius:8px;padding:6px 9px;background:rgba(141,120,239,.16);color:#b9aaff;cursor:pointer;font-size:10px;font-weight:700;white-space:nowrap}
+.request-actions{display:flex;gap:5px}
+.people-result>small{color:#aaa}
+@media(max-width:760px){.private-messenger{display:flex;flex-direction:column}.private-messenger .chat-list{max-height:430px}.private-messenger .chat-window{min-height:380px}}
