@@ -6,9 +6,14 @@
     <meta name="theme-color" content="#090b12" />
     <meta name="description" content="UCVERSE — your world, your people, your vibe." />
     <title>UCVERSE — Your world, your people</title>
+    <style>
+      html,body{margin:0;min-height:100%;background:#090b12;color:#f4f3fa;font-family:Arial,sans-serif}
+      #boot-message{min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box}
+      #boot-message p{color:#aaa6bb;max-width:420px;line-height:1.6}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot-message"><h1>UCVERSE is starting…</h1><p>If this message stays here, the app could not start. Please refresh once; if it remains, share this screen with support.</p></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
